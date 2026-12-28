@@ -101,6 +101,14 @@ class PlanInviteBatchTests(unittest.TestCase):
         self.assertEqual([r["reason"] for r in result], ["already_queued", "already_sent"])
         self.assertEqual(plan_invite_batch([{"creatorId": "c1"}], self.project())[0]["status"], "planned")
 
+    def test_same_batch_cannot_replan_a_prior_recipient_under_an_alias(self):
+        project = self.project(contacts={"c1": "one@example.org", "c2": "One@example.org"},
+                               existingInvites={"c1": "queued"})
+        for ids in (["c1", "c2"], ["c2", "c1"]):
+            result = plan_invite_batch([{"creatorId": cid} for cid in ids], project)
+            self.assertEqual({r["creatorId"]: r["reason"] for r in result},
+                             {"c1": "already_queued", "c2": "duplicate_email"})
+
     def test_duplicate_creator_and_normalized_duplicate_email(self):
         rows = [{"creatorId": "c1"}, {"creatorId": "c1"}, {"creatorId": "c2"}, {"creatorId": "c3"}]
         project = self.project(contacts={"c1": "  A@Example.com ", "c2": "a@example.COM", "c3": "b@example.com"})
@@ -193,6 +201,21 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("30 秒", render(decisions))
         self.assertNotIn("PRIVATE_UPSTREAM_BODY", str((errors, decisions)))
         self.assertEqual(transport.call_count, 4)
+
+    def test_bad_plan_reply_does_not_discard_valid_neighbors(self):
+        self.data["inviteResults"] = []
+        self.data["requests"] = [{"id": "B3", "tool": "plan_invite_batch",
+                                  "params": {"projectId": "P7", "creatorIds": ["C01", "C02", "C03"]}}]
+        transport = Mock(return_value=[
+            {"creatorId": "C01", "status": "planned", "reason": "ready"},
+            {"creatorId": "C02"},
+            {"creatorId": "C03", "status": "skipped", "reason": "no_email"},
+        ])
+        decisions, errors = run(self.data, transport)
+        self.assertEqual(len(decisions), 3)
+        self.assertEqual(errors, ["B3/P7/2/C02\tmissing_field"])
+        self.assertEqual([d["evidence"][0]["fact"] for d in decisions],
+                         ["planned/ready · 仅计划，未入队", "missing_field", "skipped/no_email"])
 
     def test_fixture_evidence_distinguishes_queue_duplicates_and_retry(self):
         decisions, errors = run(self.data)

@@ -87,6 +87,16 @@ def plan_invite_batch(creators, project):
     if type(expired) is not bool or not isinstance(contacts, dict) or not isinstance(existing, dict):
         raise ValueError("invalid_project")
 
+    def mailbox(cid):
+        raw = contacts.get(cid)
+        return raw.strip().casefold() if isinstance(raw, str) else ""
+
+    # Within this batch, an already-queued/sent address wins even if its alias is first.
+    reserved = {
+        mailbox(row["creatorId"]) for row in creators
+        if isinstance(row, dict) and row.keys() == {"creatorId"}
+        and isinstance(row["creatorId"], str) and existing.get(row["creatorId"]) in ("queued", "sent")
+    }
     seen_ids, recipients, rows = set(), set(), []
     for creator in creators:
         cid = None
@@ -98,8 +108,7 @@ def plan_invite_batch(creators, project):
         except (KeyError, ValueError):
             status, reason = "failed", "invalid_creator"
         else:
-            raw = contacts.get(cid)
-            email = raw.strip().casefold() if isinstance(raw, str) else ""
+            email = mailbox(cid)
             if cid in seen_ids:
                 status, reason = "duplicate", "duplicate_in_request"
             elif expired:
@@ -108,7 +117,7 @@ def plan_invite_batch(creators, project):
                 status, reason = "duplicate", "already_" + existing[cid]
             elif not MAILBOX.fullmatch(email):
                 status, reason = "skipped", "no_email"
-            elif email in recipients:
+            elif email in recipients or email in reserved:
                 status, reason = "duplicate", "duplicate_email"
             else:
                 recipients.add(email)
@@ -208,7 +217,7 @@ def invite_decision(ref, row, source):
     return decision(ref, source, REVIEW, "状态或原因未识别，结果待核实", "请运营核查原始行，暂停重试。", "unknown_result", 0)
 
 
-def evaluate_job(ref, job, call_tool):
+def evaluate_job(ref, job, call_tool, errors):
     """A real deployment can inject a scoped HTTPS client as call_tool(tool, params)."""
     tool, params = job["tool"], job["params"]
     validate_request(tool, params)
@@ -226,10 +235,16 @@ def evaluate_job(ref, job, call_tool):
             raise ValueError("plan_size_mismatch")
         decisions = []
         for i, (cid, row) in enumerate(zip(params["creatorIds"], result), 1):
-            if row["creatorId"] != cid:
-                raise ValueError("plan_id_mismatch")
             key = f"{ref}/{params['projectId']}/{i}/{cid}"
-            decisions.append(invite_decision(key, row, tool))
+            if not isinstance(row, dict) or not {"creatorId", "status", "reason"} <= row.keys():
+                code = "missing_field"
+            elif row["creatorId"] != cid:
+                code = "plan_id_mismatch"
+            else:
+                decisions.append(invite_decision(key, row, tool))
+                continue
+            errors.append(f"{key}\t{code}")
+            decisions.append(decision(key, "contract", INFO, code, "核对本行标识与回包字段后重查。", code, 0))
         return decisions
     key = f"{ref}/{params['threadId']}"
     amounts = [str(item["amountMinor"]) for item in params["negotiationItems"]]
@@ -249,7 +264,7 @@ def http_decision(ref, exc):
     if code == 429:
         delay = str((exc.headers or {}).get("Retry-After", ""))
         wait = f"{delay} 秒" if re.fullmatch("[0-9]{1,9}", delay) else "服务端指定的时限"
-        return decision(ref, "gateway", COST, f"HTTP 429 · 等待{wait}",
+        return decision(ref, "gateway", COST, f"HTTP 429 · 等待 {wait}",
                         "调用方遵守 Retry-After 后有限重试，禁止绕过配额。", "rate_limit")
     if code == 401:
         return decision(ref, "gateway", REVIEW, "HTTP 401", "请本人在平台重新认证，暂停自动重试。", "unauthenticated")
@@ -281,7 +296,7 @@ def run(data, call_tool=None):
                 elif section == "requests":
                     ref = identifier(row["id"])
                     transport = call_tool or fixture_tool(snapshot, row.get("mockHttp"))
-                    decisions.extend(evaluate_job(ref, row, transport))
+                    decisions.extend(evaluate_job(ref, row, transport, errors))
                 else:
                     ref = "/".join(identifier(row[k]) for k in ("rowId", "projectId", "creatorId"))
                     decisions.append(invite_decision(ref, row, section))
