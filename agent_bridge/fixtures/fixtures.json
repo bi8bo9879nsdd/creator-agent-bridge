@@ -1,0 +1,42 @@
+{
+  "creators": [
+    {"creatorId":"C01","name":"Mina Studio","platform":"TikTok","hasContact":true,"region":"US","language":"en","followers":42000,"avgViews":8500,"gender":"female","skinTone":"medium"},
+    {"creatorId":"C02","name":"Mina Kitchen","platform":"TikTok","hasContact":true,"region":"US","language":"en","followers":42000,"avgViews":9500,"gender":"female","skinTone":"light"},
+    {"creatorId":"C03","name":"Rio Home","platform":"TikTok","hasContact":true,"region":"BR","language":"pt","followers":78000,"avgViews":12000},
+    {"creatorId":"C04","name":"Nori","platform":"TikTok","hasContact":false,"region":"JP","language":"ja","followers":91000,"avgViews":25000},
+    {"creatorId":"C05","name":"Oak Trail","platform":"Instagram","hasContact":true,"region":"US","language":"en","followers":23000,"avgViews":3000},
+    {"creatorId":"C06","name":"Book Club","platform":"TikTok","hasContact":true,"region":"GB","language":"en","followers":10500,"avgViews":2600},
+    {"creatorId":"C07","name":"Arden","platform":"TikTok","hasContact":true,"region":"CA","language":"fr","followers":9000,"avgViews":1250}
+  ],
+  "projects": {
+    "P7": {
+      "expired": false,
+      "contacts": {"C01":"studio@example.org","C02":" Studio@Example.org ","C03":null,"C05":"oak@example.org","C06":"books@example.org","C07":"arden@example.org"},
+      "existingInvites": {"C06":"queued","C07":"sent"}
+    },
+    "P8": {"expired":true,"contacts":{"C01":"studio@example.org"},"existingInvites":{}}
+  },
+  "threads": {
+    "T9": {"currency":"USD","deliverables":["short_video","photo_post"]}
+  },
+  "requests": [
+    {"id":"S1","tool":"screen_creators","params":{"followerMin":10000}},
+    {"id":"S2","tool":"screen_creators","params":{"region":"US","language":"en","mode":"keyword","aiQuery":"MINA","avgViewsMin":8500}},
+    {"id":"B1","tool":"plan_invite_batch","params":{"projectId":"P7","creatorIds":["C01","C02","C01","C03","C06","C07"]}},
+    {"id":"B2","tool":"plan_invite_batch","params":{"projectId":"P8","creatorIds":["C01"]}},
+    {"id":"D1","tool":"draft_negotiation","params":{"threadId":"T9","negotiationItems":[{"amountMinor":15000},{"amountMinor":5000}]}},
+    {"id":"D2","tool":"draft_negotiation","params":{"threadId":"T9","negotiationItems":[{"amountMinor":15000}]}},
+    {"id":"X1","tool":"plan_invite_batch","params":{"projectId":"P7","creatorIds":["C01"],"email":"forged@example.invalid","send":true}},
+    {"id":"X2","tool":"screen_creators","params":{},"mockHttp":{"status":429,"headers":{"Retry-After":"17"}}},
+    {"id":"X3","tool":"screen_creators","params":{},"mockHttp":{"status":401}},
+    {"id":"X4","tool":"draft_negotiation","params":{"threadId":"T9","negotiationItems":[{"amountMinor":3000}]},"mockHttp":{"status":403}},
+    {"id":"X5","tool":"plan_invite_batch","params":{"creatorIds":["C01"]}}
+  ],
+  "inviteResults": [
+    {"rowId":"R1","projectId":"P6","creatorId":"C01","status":"queued"},
+    {"rowId":"R2","projectId":"P6","creatorId":"C03","status":"skipped","reason":"no_email"},
+    {"rowId":"R3","projectId":"P6","creatorId":"C02","status":"duplicate","reason":"duplicate_email"},
+    "{\"rowId\":\"bad\",",
+    {"rowId":"R5","projectId":"P6","creatorId":"C05","status":"failed","reason":"drain_budget_exceeded"}
+  ]
+}
